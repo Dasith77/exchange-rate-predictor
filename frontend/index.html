@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang='en'>
+
+<head>
+    <meta charset='UTF-8'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+    <title>Currency Rate Predictor</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #F0F4FF;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 40px;
+            width: 100%;
+            max-width: 520px;
+            box-shadow: 0 8px 32px rgba(26, 86, 219, 0.15);
+        }
+
+        h1 {
+            color: #1E3A5F;
+            font-size: 22px;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            color: #6B7280;
+            font-size: 14px;
+            margin-bottom: 28px;
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            font-weight: bold;
+            color: #374151;
+            margin-bottom: 6px;
+            margin-top: 16px;
+        }
+
+        select,
+        input {
+            width: 100%;
+            padding: 12px;
+            font-size: 15px;
+            border: 2px solid #BFDBFE;
+            border-radius: 8px;
+            outline: none;
+        }
+
+        select:focus,
+        input:focus {
+            border-color: #1A56DB;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            margin-top: 24px;
+            background: #1A56DB;
+            color: white;
+            font-size: 17px;
+            font-weight: bold;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #1D4ED8;
+        }
+
+        button:disabled {
+            background: #93C5FD;
+            cursor: not-allowed;
+        }
+
+        #result {
+            margin-top: 28px;
+            display: none;
+        }
+
+        .result-box {
+            background: #F0F9FF;
+            border: 2px solid #BFDBFE;
+            border-radius: 12px;
+            padding: 24px;
+        }
+
+        .pair-label {
+            font-size: 13px;
+            color: #6B7280;
+        }
+
+        .big-rate {
+            font-size: 48px;
+            font-weight: bold;
+            color: #1E3A5F;
+            line-height: 1.1;
+        }
+
+        .change {
+            font-size: 18px;
+            font-weight: bold;
+            margin: 6px 0 16px;
+        }
+
+        .detail {
+            font-size: 14px;
+            color: #4B5563;
+            margin: 4px 0;
+        }
+
+        .badge {
+            display: inline-block;
+            background: #DCFCE7;
+            color: #15803D;
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 12px;
+        }
+
+        .error-box {
+            background: #FEE2E2;
+            border: 2px solid #FCA5A5;
+            border-radius: 8px;
+            padding: 16px;
+            color: #B91C1C;
+        }
+    </style>
+</head>
+
+<body>
+    <div class='card'>
+        <h1>💱 Currency Rate Predictor</h1>
+        <p class='subtitle'>Select a currency pair and a future date to get an ML-based rate prediction.</p>
+
+        <label>Currency Pair</label>
+        <select id='pairSelect'>
+            <option value=''>Loading pairs...</option>
+        </select>
+
+        <label>Future Date</label>
+        <input type='date' id='datePicker'>
+
+        <label>ML Model</label>
+        <select id='modelSelect'>
+            <option value='gbm'>Gradient Boosting (Best Accuracy)</option>
+            <option value='rf'>Random Forest</option>
+            <option value='lr'>Linear Regression (Fastest)</option>
+        </select>
+
+        <button id='predictBtn' onclick='predict()'>🔮 Predict Exchange Rate</button>
+
+        <div id='result'></div>
+    </div>
+
+    <script>
+        const API = 'http://localhost:8000';
+
+        // Set minimum date to tomorrow (can't predict the past)
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        document.getElementById('datePicker').min = tomorrow.toISOString().split('T')[0];
+        document.getElementById('datePicker').value = tomorrow.toISOString().split('T')[0];
+
+        // Load currency pairs from the API when page loads
+        async function loadPairs() {
+            try {
+                const res = await fetch(API + '/currencies');
+                const data = await res.json();
+                const sel = document.getElementById('pairSelect');
+                sel.innerHTML = '';
+                data.pairs.forEach(p => {
+                    const opt = document.createElement('option');
+                    opt.value = opt.text = p;
+                    if (p === 'USD/LKR') opt.selected = true;
+                    sel.appendChild(opt);
+                });
+            } catch (e) {
+                document.getElementById('pairSelect').innerHTML =
+                    '<option>Cannot connect to API — is the server running?</option>';
+            }
+        }
+
+        async function predict() {
+            const pair = document.getElementById('pairSelect').value;
+            const targetDate = document.getElementById('datePicker').value;
+            const modelType = document.getElementById('modelSelect').value;
+            const btn = document.getElementById('predictBtn');
+            const resultDiv = document.getElementById('result');
+
+            if (!pair || !targetDate) {
+                alert('Please select a currency pair and a future date.');
+                return;
+            }
+
+            btn.textContent = 'Predicting...';
+            btn.disabled = true;
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = '<p style="color:#6B7280;text-align:center;padding:20px">⏳ Running prediction...</p>';
+
+            try {
+                const res = await fetch(API + '/predict', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ pair, target_date: targetDate, model_type: modelType })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || 'Unknown error');
+                showResult(data);
+            } catch (e) {
+                resultDiv.innerHTML = `<div class='error-box'>
+          <b>Error:</b> ${e.message}<br><br>
+          <small>Make sure the FastAPI server is running on port 8000.</small>
+        </div>`;
+            } finally {
+                btn.textContent = '🔮 Predict Exchange Rate';
+                btn.disabled = false;
+            }
+        }
+
+        function showResult(d) {
+            const changePct = ((d.predicted_rate - d.current_rate) / d.current_rate * 100).toFixed(2);
+            const isUp = changePct >= 0;
+            const arrow = isUp ? '▲' : '▼';
+            const colour = isUp ? '#15803D' : '#B91C1C';
+            document.getElementById('result').innerHTML = `
+        <div class='result-box'>
+          <div class='pair-label'>${d.pair} predicted rate on ${d.target_date}</div>
+          <div class='big-rate'>${d.predicted_rate}</div>
+          <div class='change' style='color:${colour}'>${arrow} ${Math.abs(changePct)}% vs today (${d.current_rate})</div>
+          <div class='detail'><b>Days ahead:</b> ${d.days_ahead} days from today</div>
+          <div class='detail'><b>Confidence range:</b> ${d.confidence_low} – ${d.confidence_high}</div>
+          <div class='detail'><b>Model:</b> <span class='badge'>${d.model_used.toUpperCase()}</span>  &nbsp; <b>Average error (MAE):</b> ±${d.mae}</div>
+        </div>`;
+        }
+
+        // Load pairs when page opens
+        loadPairs();
+    </script>
+</body>
+
+</html>
